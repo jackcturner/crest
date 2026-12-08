@@ -22,6 +22,14 @@ from photutils.utils import circular_footprint
 
 from crest.utils import _parallel_execute, _tile_worker, _construct_tiles
 
+def _mask_header(sci_header):
+    header = sci_header.copy()
+    for key in ('SIMPLE', 'XTENSION', 'BITPIX', 'NAXIS', 'NAXIS1', 'NAXIS2', 'EXTEND',
+                'PCOUNT', 'GCOUNT', 'EXTNAME', 'EXTVER', 'BUNIT', 'BSCALE', 'BZERO',
+                'BLANK', 'DATAMIN', 'DATAMAX', 'CHECKSUM', 'DATASUM'):
+        header.remove(key, ignore_missing=True, remove_all=True)
+    return header
+
 class Background():
     """
     Perform background subtraction on multiple observations based on 
@@ -547,8 +555,7 @@ class Background():
             # Write primary HDU and mask.
             primary_hdu = fits.PrimaryHDU(bkgd_subtracted.astype(np.float32), header=hdr)
             if store_mask:
-                wcs = WCS(hdr)
-                mask_hdu = fits.ImageHDU(bitmask.astype(np.int32), header=wcs.to_header(), 
+                mask_hdu = fits.ImageHDU(bitmask.astype(np.int32), header=_mask_header(hdr),
                                          name='TIERMASK')
                 hdul = fits.HDUList([primary_hdu, mask_hdu])
             else:
@@ -619,10 +626,6 @@ class Background():
 
             with fits.open(bkgimage) as hdu:
 
-                # Get header information from specified filter.
-                if i == WCS_filter:
-                    wcs = WCS(hdu[0].header)
-
                 input_tiermask = hdu['TIERMASK'].data
                 this_source_mask = np.left_shift(np.right_shift(input_tiermask, 1), 1)
 
@@ -641,7 +644,10 @@ class Background():
                 merged_name = f'{merged_name}.fits'
             if os.path.dirname(merged_name) != basedir:
                 merged_name = f'{basedir}/{os.path.basename(merged_name)}'
-            hduout = fits.PrimaryHDU(merged_mask.astype(np.uint32), header=wcs.to_header())
+
+            wcs_header = _mask_header(fits.getdata(science_paths[WCS_filter], header=True)[1])
+            hduout = fits.PrimaryHDU(merged_mask.astype(np.uint32), header=wcs_header)
+
             hduout.writeto(merged_name, overwrite=True)
 
         # Run final background subtraction using this merged mask
